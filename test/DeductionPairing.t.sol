@@ -7,6 +7,7 @@ import {ITaskTender} from "../contracts/interfaces/ITaskTender.sol";
 import {ISettlementCredit, ISettlementVault} from "../contracts/interfaces/ISettlementDeductions.sol";
 import {DeductingTaskToken} from "../companions/DeductingTaskToken.sol";
 import {SettlementDeductionPolicy} from "settlement-deductions/SettlementDeductionPolicy.sol";
+import {ISettlementDeductionPolicy} from "settlement-deductions/interfaces/ISettlementDeductionPolicy.sol";
 import {Schedule} from "./DeductingTaskToken.t.sol";
 
 /// A token that logs its transfers.
@@ -38,8 +39,8 @@ contract BatchJudge {
 
 /// The token-bound task tender kernel emits the Settlement Deductions events itself, while
 /// the funds leave from each task's own vault. A reader that knows only that ERC finds the
-/// vault with `vaultOf` (section 5, requirement 13) and the asset in the task's terms, and
-/// pairs each event with its transfer (requirement 14).
+/// vault with `vaultOf` (section 5, requirement 13) and the asset from the policy's
+/// `assetOf` (section 7, rule 7), and pairs each event with its transfer (requirement 14).
 contract DeductionPairingTest is Test {
     DeductingTaskToken t;
     SettlementDeductionPolicy p;
@@ -79,7 +80,7 @@ contract DeductionPairingTest is Test {
     /// the vault to its recipient, or the PayoutCredited, before the next of either event.
     function _pair(Vm.Log[] memory logs, uint256 id) internal view returns (uint256 paired) {
         address vault = ISettlementVault(address(t)).vaultOf(id);
-        address asset = t.tenderTermsOf(id).asset;
+        address asset = ISettlementDeductionPolicy(t.deductionPolicy()).assetOf(id);
         for (uint256 i = 0; i < logs.length; i++) {
             address to;
             uint256 net;
@@ -118,6 +119,13 @@ contract DeductionPairingTest is Test {
         assertTrue(vault != address(t), "the funds are not held by the emitter");
         assertEq(usd.balanceOf(vault), 100 * U);
         assertEq(vault, t.vaultOf(id), "the tender draft's own getter");
+    }
+
+    function test_asset_is_readable_through_the_policy() public {
+        uint256 id = _task(100 * U, 1);
+        ISettlementDeductionPolicy policy = ISettlementDeductionPolicy(t.deductionPolicy());
+        assertEq(policy.assetOf(id), address(usd));
+        assertEq(policy.assetOf(id), t.tenderTermsOf(id).asset, "the same as the task's terms");
     }
 
     function test_payouts_and_withdrawal_in_one_transaction_pair_from_the_vault() public {
