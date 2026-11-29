@@ -173,9 +173,14 @@ or a loan repayment. With no policy, settlement is unchanged.
   included), withdrawal by anyone,
   the payee fixed at submission, no storage created in the policy at payout, the
   policy and its gas budget readable on chain);
-  `test/DeductionPairing.t.sol`: 2 tests that a reader of the ERC finds each task's vault
-  with `vaultOf` and pairs every `PayoutSettled` and `PayoutWithdrawn` with the transfer
-  from that vault, several payouts to one payee in one transaction included.
+  `test/DeductionPairing.t.sol`: 3 tests that a reader of the ERC finds each task's vault
+  with `vaultOf` and its asset with the policy's `assetOf`, and pairs every
+  `PayoutSettled` and `PayoutWithdrawn` with the transfer from that vault, several payouts
+  to one payee in one transaction included.
+- ERC-165: `supportsInterface` does not report `ISettlementCredit` (a SHOULD of the ERC)
+  or `ISettlementVault`. Reporting both would put `DeductingTaskToken` 10 bytes over the
+  size limit, and `ISettlementCredit` alone would leave 17 bytes. Readers detect the escrow
+  side by calling `deductionPolicy()`, and the vault by calling `vaultOf`.
 - Size on this branch: `TaskToken` 23,864 bytes of runtime code (98 more than the
   figure below), `DeductingTaskToken` 24,532, both under the 24,576-byte limit.
 
@@ -199,7 +204,7 @@ python3 tools/task-pack/verify.py vectors/public-v1 --tdhash $TD --taskhash $TH 
 # 3) Foundry: compile + full MUST-clause test suite
 curl -L https://foundry.paradigm.xyz | bash && source ~/.bashrc && foundryup
 forge install foundry-rs/forge-std --no-git
-forge install unicore-gpu/settlement-deductions@4a2e113 --no-git   # settlement-deductions branch only
+forge install unicore-gpu/settlement-deductions@7e93a04 --no-git   # settlement-deductions branch only
 forge build
 forge test -vvv
 
