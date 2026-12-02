@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {Test, Vm} from "forge-std/Test.sol";
+import {IERC165} from "forge-std/interfaces/IERC165.sol";
 import {TaskToken} from "../contracts/TaskToken.sol";
 import {ITaskTender} from "../contracts/interfaces/ITaskTender.sol";
 import {ISettlementCredit, ISettlementVault} from "../contracts/interfaces/ISettlementDeductions.sol";
@@ -76,15 +77,25 @@ contract DeductionPairingTest is Test {
         return l.emitter == address(t) && l.topics[0] == topic;
     }
 
-    /// Pairs each PayoutSettled and PayoutWithdrawn with the first transfer of the asset from
-    /// the vault to its recipient, or the PayoutCredited, before the next of either event.
+    /// Pairs each PayoutSettled and PayoutWithdrawn for more than nothing with the first
+    /// nonzero transfer of the asset from the vault to its recipient, or for a payout the
+    /// PayoutCredited with the same task, settlement and payee, before the next of either
+    /// event. Before reading the asset from the
+    /// policy, it asserts that the policy reports ERC-165, not `0xffffffff`, and the profile.
     function _pair(Vm.Log[] memory logs, uint256 id) internal view returns (uint256 paired) {
         address vault = ISettlementVault(address(t)).vaultOf(id);
-        address asset = ISettlementDeductionPolicy(t.deductionPolicy()).assetOf(id);
+        address policy = t.deductionPolicy();
+        assertTrue(IERC165(policy).supportsInterface(0x01ffc9a7), "supports ERC-165");
+        assertFalse(IERC165(policy).supportsInterface(0xffffffff), "not a fallback answering every call");
+        assertTrue(IERC165(policy).supportsInterface(type(ISettlementDeductionPolicy).interfaceId), "claims the profile");
+        address asset = ISettlementDeductionPolicy(policy).assetOf(id);
         for (uint256 i = 0; i < logs.length; i++) {
             address to;
             uint256 net;
+            bool payout;
+            if (logs[i].topics.length < 2 || uint256(logs[i].topics[1]) != id) continue;
             if (_is(logs[i], ISettlementCredit.PayoutSettled.selector)) {
+                payout = true;
                 to = address(uint160(uint256(logs[i].topics[3])));
                 (uint256 amount, uint256 deducted) = abi.decode(logs[i].data, (uint256, uint256));
                 net = amount - deducted;
@@ -94,16 +105,19 @@ contract DeductionPairingTest is Test {
             } else {
                 continue;
             }
+            if (net == 0) continue; // may have no transfer: nothing to pair
             bool found;
             for (uint256 j = i + 1; j < logs.length && !found; j++) {
                 Vm.Log memory l = logs[j];
                 if (_is(l, ISettlementCredit.PayoutSettled.selector) || _is(l, ISettlementCredit.PayoutWithdrawn.selector)) break;
                 if (l.emitter == asset && l.topics[0] == LoggedUSD.Transfer.selector
                     && address(uint160(uint256(l.topics[1]))) == vault
-                    && address(uint160(uint256(l.topics[2]))) == to) {
+                    && address(uint160(uint256(l.topics[2]))) == to
+                    && abi.decode(l.data, (uint256)) != 0) {
                     assertEq(abi.decode(l.data, (uint256)), net, "transfer matches the event");
                     found = true;
-                } else if (_is(l, ISettlementCredit.PayoutCredited.selector)) {
+                } else if (payout && _is(l, ISettlementCredit.PayoutCredited.selector) && l.topics[1] == logs[i].topics[1]
+                    && l.topics[2] == logs[i].topics[2] && l.topics[3] == logs[i].topics[3]) {
                     assertEq(abi.decode(l.data, (uint256)), net, "credit matches the event");
                     found = true;
                 }
