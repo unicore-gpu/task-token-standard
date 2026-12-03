@@ -175,12 +175,23 @@ or a loan repayment. With no policy, settlement is unchanged.
   policy and its gas budget readable on chain);
   `test/DeductionPairing.t.sol`: 3 tests that a reader of the ERC finds each task's vault
   with `vaultOf` and its asset with the policy's `assetOf`, and pairs every
-  `PayoutSettled` and `PayoutWithdrawn` with the transfer from that vault, several payouts
+  `PayoutSettled` and `PayoutWithdrawn` for more than nothing with the transfer from that vault, several payouts
   to one payee in one transaction included.
-- ERC-165: `supportsInterface` does not report `ISettlementCredit` (a SHOULD of the ERC)
-  or `ISettlementVault`. Reporting both would put `DeductingTaskToken` 10 bytes over the
-  size limit, and `ISettlementCredit` alone would leave 17 bytes. Readers detect the escrow
-  side by calling `deductionPolicy()`, and the vault by calling `vaultOf`.
+- ERC-165: `supportsInterface` does not report `ISettlementCredit` or `ISettlementVault`
+  (SHOULDs of the ERC). Reporting both would put `DeductingTaskToken` 10 bytes over the
+  size limit, and `ISettlementCredit` alone would leave 17 bytes. ERC-165 therefore cannot
+  tell a reader that a contract is an ERC-8492 escrow; a reader that knows it is a
+  `DeductingTaskToken` reads the policy with `deductionPolicy()` and each task's vault
+  with `vaultOf`.
+- Fee-on-transfer and rebasing assets: `fundTask` deliberately accepts them, crediting
+  what arrives, but the reference policy does not support them (see the ERC's Security
+  Considerations). Tasks should not be minted in them on a `DeductingTaskToken`; if one
+  is, the policy's claims in that asset can come up short, and a negative rebase can
+  leave a task's vault unable to cover its credit, so that `withdrawCredit` reverts.
+- Payee: the ERC forbids the payee being the policy. The payee is whoever submitted the
+  fulfillment, and the reference policy cannot submit one, so `DeductingTaskToken` meets
+  this by construction; a subclass that names a policy able to make arbitrary calls would
+  have to stop it submitting.
 - Size on this branch: `TaskToken` 23,864 bytes of runtime code (98 more than the
   figure below), `DeductingTaskToken` 24,532, both under the 24,576-byte limit.
 
